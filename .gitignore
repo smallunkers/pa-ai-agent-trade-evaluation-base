@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.local/
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.db
+*.pdf
+*.mp4
+*.mov
+*.tsbuildinfo
+.DS_Store
+.docs/
