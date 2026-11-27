@@ -153,6 +153,29 @@ h4 {
   margin: 0;
   line-height: 1.8;
 }
+.risk-disclaimer {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 22px;
+  padding: 13px 16px;
+  border: 1px solid #e2c789;
+  border-left: 4px solid #b78335;
+  border-radius: 8px;
+  background: #fff8e9;
+  color: #725323;
+  font-size: 11px;
+  line-height: 1.75;
+}
+.risk-disclaimer strong {
+  flex: 0 0 auto;
+  color: #8b5f1f;
+  font-size: 11px;
+  letter-spacing: 0.3px;
+}
+.risk-disclaimer span {
+  color: #806a43;
+}
 .demo-stamp {
   border-left: 1px solid #d6ddce;
   padding: 3px 0 3px 24px;
@@ -258,6 +281,21 @@ h4 {
   font-size: 9px;
   padding: 9px 11px 18px;
 }
+.replay-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 24px;
+  border-top: 1px solid #f0f3ec;
+}
+.replay-preview-mask {
+  fill: rgba(255, 255, 255, .65);
+}
+.replay-preview-label {
+  fill: #f1d798;
+  font-size: 11px;
+}
 .replay-controls {
   border-top: 1px solid #f0f3ec;
   display: flex;
@@ -303,12 +341,47 @@ h4 {
   margin: 0;
   white-space: nowrap;
 }
-.form-row select {
+.analysis-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
   border: 1px solid #dce3d7;
-  border-radius: 5px;
+  border-radius: 10px;
+  background: #eff3eb;
+}
+.analysis-mode-switch button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #64745e;
+  font-size: 11px;
+}
+.analysis-mode-switch button[aria-pressed="true"] {
   background: #fff;
-  padding: 7px 9px;
-  color: #47613f;
+  border-color: #c9d7c3;
+  color: #245d49;
+  box-shadow: 0 1px 3px #294a2010;
+}
+.analysis-mode-switch button span {
+  font-size: 9px;
+  opacity: .7;
+}
+.analysis-mode-switch button:focus-visible {
+  outline: 2px solid #4a7a5f;
+  outline-offset: 2px;
+}
+.model-config-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+  color: #806735;
   font-size: 11px;
 }
 .mode-note {
@@ -981,6 +1054,7 @@ footer {
 .empty-search { font-size: 12px; line-height: 1.9; color: var(--muted); padding: 20px 0; }
 .retrieved-sources { font-size: 11px; margin-bottom: 20px; summary { cursor: pointer; color: var(--green); } }
 @media (max-width: 650px) {
+  .risk-disclaimer { display: block; strong { display: block; margin-bottom: 4px; } }
   .workbench-modes { gap: 8px; button { padding: 14px; gap: 8px; span { line-height: 1.7; } } }
   .live-actions { width: 100%; button { flex: 1; } }
   .plan-prices strong { font-size: 15px; }

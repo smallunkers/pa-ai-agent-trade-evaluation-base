@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { planOverlay, chartPriceDomain, referenceRangeWindow } from "../src/web/chart-window";
+import { planOverlay, chartPriceDomain, referenceRangeWindow, replayViewport } from "../src/web/chart-window";
 import type { TradePlan } from "../src/core/workbench";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,6 +10,29 @@ it("anchors plan by candle time and hides overlays before their analysis cutoff"
   expect(planOverlay(bars, plan, 600000)?.index).toBe(1);
   expect(planOverlay(bars, plan, 599999)).toBeNull();
   expect(planOverlay(bars, { ...plan, confirmationTime: 900000 }, 900000)).toBeNull();
+});
+it("renders selection as a thin solid line and supports replay picking preview", () => {
+  const html = renderToStaticMarkup(createElement(Chart, { bars, selected: "B002", onSelect: () => {}, replaySelecting: true }));
+  expect(html).toContain('aria-label="选中 K 线"');
+  expect(html).toMatch(/aria-label="选中 K 线"[^>]*stroke-width="1"[^>]*pointer-events="none"/);
+  expect(html).not.toContain("#e7bc7530");
+  expect(html).toContain("历史预览；点击K线选择回放起点");
+});
+it("keeps candle positions and price scale when confirming a replay start, without rendering future candles", () => {
+  const viewport = replayViewport(bars, null);
+  const render = (preview: boolean) => renderToStaticMarkup(createElement(Chart, {
+    bars: preview ? bars : bars.slice(0, 2), selected: "B002", onSelect: () => {}, replaySelecting: preview, viewport,
+  }));
+  const before = render(true), after = render(false);
+  const selectedLine = (html: string) => html.match(/<line aria-label="选中 K 线"[^>]+>/)?.[0];
+  expect(selectedLine(before)).toBeDefined();
+  expect(selectedLine(after)).toBe(selectedLine(before));
+  expect(before).toContain('class="replay-preview-mask"');
+  expect(before).toContain("从 B002 收盘回放");
+  expect(after).not.toContain("B003");
+  expect(after).not.toContain('class="replay-preview-mask"');
+  const axis = (html: string) => [...html.matchAll(/class="axis">([^<]+)/g)].slice(0, 5).map(m => m[1]);
+  expect(axis(after)).toEqual(axis(before));
 });
 it("includes all selected prices and forming candle extremes in the chart domain", () => {
   const domain = chartPriceDomain(bars, plan, { ...bars[0]!, high: 120 });

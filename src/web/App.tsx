@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { barSchema, type Bar, type Chunk, type RunRecord, type MarketSource } from "../core/contracts";
-import { Chart } from "./Chart";
+import { type Bar, type Chunk, type RunRecord, type MarketSource } from "../core/contracts";
+import { Chart, barRef } from "./Chart";
 import { PriceActionPanel } from "./PriceActionPanel";
 import { analysisPolicy } from "../core/analysis-window";
-import { citationPosition } from "./chart-window";
+import { citationPosition, replayViewport, type ChartViewport } from "./chart-window";
 import { api } from "./api";
 import { pollRun } from "./poll";
 import { errorText, traceText } from "./messages";
 import type { BackgroundInput, LiveState } from "../core/workbench";
 import { createWorkspaceScope } from "./workspace-scope";
+import { nextReplayFrame } from "./replay";
+import { parseHistoryImport } from "./history-import";
 
 type Status = {
   configured: boolean;
@@ -50,6 +52,13 @@ export function App() {
     [dataset, setDataset] = useState("等待 TradingView 行情");
   const [status, setStatus] = useState<Status | null>(null),
     [mode, setMode] = useState<"demo" | "model">("demo");
+  const [checkingConfig, setCheckingConfig] = useState(false);
+  const checkConfig = async () => {
+    setCheckingConfig(true);
+    try { setStatus(await api<Status>("/api/status")); }
+    catch { setError("配置状态读取失败，请检查后端是否正在运行。"); }
+    finally { setCheckingConfig(false); }
+  };
   const [question, setQuestion] = useState(defaultQuestion),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -57,6 +66,9 @@ export function App() {
     [run, setRun] = useState<RunRecord | null>(null);
   const [selected, setSelected] = useState<string | null>(null),
     [tab, setTab] = useState<"analysis" | "trace" | "knowledge">("analysis");
+  const [choosingStart, setChoosingStart] = useState(false);
+  const [replayView, setReplayView] = useState<ChartViewport | null>(null);
+  const pauseReplay = () => { setChoosingStart(false); };
   const [knowledge, setKnowledge] = useState<Chunk[]>([]),
     [sourceRef, setSourceRef] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -65,6 +77,8 @@ export function App() {
     [marketBusy, setMarketBusy] = useState(true);
   const marketRequest = useRef<AbortController | null>(null);
   const applyMarket = (data: MarketData) => {
+    setReplayView(null);
+    pauseReplay();
     setBackground(null);
     setBars(data.bars);
     setCutoff(data.bars.length - 1);
@@ -76,6 +90,7 @@ export function App() {
     setTrackingLost(false);
   };
   const refreshMarket = async () => {
+    pauseReplay();
     const accepts = workspaceScope.current.capture();
     marketRequest.current?.abort();
     const controller = new AbortController();
@@ -208,22 +223,16 @@ export function App() {
     }
   };
   const importFile = async (file: File) => {
+    pauseReplay();
     const accepts = workspaceScope.current.capture();
     setError("");
     try {
       if (file.size > 1900000) throw new Error("文件过大，最多导入 5,000 根五分钟 K 线。");
       const parsed: unknown = JSON.parse(await file.text());
       if (!accepts()) return;
-      const value =
-        parsed && typeof parsed === "object" && "bars" in parsed ? (parsed as { bars: unknown }).bars : parsed;
-      const data = z.array(barSchema).min(1).max(5000).parse(value);
-      const importedBackground = parsed && typeof parsed === "object" && "background" in parsed ? (parsed as { background: unknown }).background : null;
-      const parsedBackground = importedBackground ? z.object({ bars: z.array(barSchema).max(5000), timeframeMs: z.literal(14400000), symbol: z.string().min(1).max(100), delaySeconds: z.number().nonnegative().nullable() }).parse(importedBackground) : null;
-      const importedSymbol = parsed && typeof parsed === "object" && "symbol" in parsed ? z.string().trim().min(1).max(100).parse((parsed as { symbol: unknown }).symbol) : null;
-      for (let i = 1; i < data.length; i++)
-        if (data[i]!.time <= data[i - 1]!.time || (data[i]!.time - data[i - 1]!.time) % 300000 !== 0)
-          throw new Error("K线必须按时间递增，使用五分钟间隔或其整数倍。");
+      const { bars: data, background: parsedBackground, symbol: importedSymbol, delaySeconds } = parseHistoryImport(parsed);
       setBars(data);
+      setReplayView(null);
       setBackground(parsedBackground);
       setCutoff(Math.min(39, data.length - 1));
       setDataset(file.name);
@@ -231,7 +240,7 @@ export function App() {
         provider: "import",
         symbol: importedSymbol ?? parsedBackground?.symbol ?? file.name.slice(0, 100),
         timeframeMs: 300000,
-        delaySeconds: null,
+        delaySeconds,
         fetchedAt: Date.now(),
         closedBarPolicy: "user-confirmed",
       });
@@ -242,7 +251,7 @@ export function App() {
       if (!accepts()) return;
       setError(
         e instanceof z.ZodError
-          ? "JSON 不符合行情格式，请参考 README 的 time / OHLCV 示例。"
+          ? "JSON 不符合行情格式：支持 pa-history-v1 的 5m 导出或 time / timestamp 数组，最多 5,000 根；请检查时间、OHLC 与文件元数据。"
           : e instanceof Error
             ? e.message
             : "文件导入失败",
@@ -250,6 +259,8 @@ export function App() {
     }
   };
   const cite = (ref: string) => {
+    setReplayView(null);
+    pauseReplay();
     if (ref.startsWith("B")) {
       if (workspaceMode === "live" && stale) {
         setError("该 B 编号属于历史分析快照，实时窗口已变化；请以原分析截止与已保存的 PA 证据为准。");
@@ -290,9 +301,47 @@ export function App() {
   const plans = run?.plans ?? [];
   const chosenPlan = plans.find(p => p.id === (selectedPlanId ?? run?.result?.selectedPlanId)) ?? null;
   const liveRunning = !!live && live.status !== "stopped" && live.status !== "error";
+  const selectAnalysisMode = async (next: "demo" | "model") => {
+    if (next === (isLive && liveRunning ? live.mode : mode)) return;
+    const accepts = workspaceScope.current.capture();
+    if (isLive && liveRunning) {
+      setLiveBusy(true); setError("");
+      try {
+        const stopped = await api<LiveState>("/api/live/stop", { method: "POST" });
+        setLive(stopped);
+        if (!accepts()) return;
+        setRun(null); setRunId(null); setTrackingLost(false);
+        setMode(next);
+      } catch { if (accepts()) setError("停止实时会话失败，分析方式未切换，请重试。"); }
+      finally { setLiveBusy(false); }
+    } else setMode(next);
+  };
   const displayedMode = isLive && liveRunning ? live.mode : mode;
   const displayedQuestion = isLive && liveRunning ? live.question : question;
   const working = busy || (!isLive && marketBusy) || run?.status === "running";
+  // Pan only when playback reaches the edge; keep candle spacing and the saved price scale.
+  const replayShift = replayView && !choosingStart ? Math.max(0, cutoff - replayView.end + 1) : 0;
+  const displayedReplayView = replayView ? { ...replayView, start: replayView.start + replayShift, end: replayView.end + replayShift } : null;
+  useEffect(() => {
+    if (!choosingStart) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setChoosingStart(false); };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [choosingStart]);
+  const moveReplay = (index: number) => {
+    setSelected(choosingStart ? barRef(index) : null);
+    if (choosingStart) setReplayView(replayViewport(bars, barRef(index)));
+    else if (replayView && index < replayView.start) setReplayView(replayViewport(bars.slice(0, index + 1), null));
+    if (!choosingStart) setCutoff(index);
+  };
+  const selectCandle = (ref: string) => {
+    setSelected(ref);
+    if (!isLive && choosingStart && !working) {
+      setCutoff(Number(ref.slice(1)) - 1);
+      setChoosingStart(false);
+      setRun(null); setRunId(null); setSelectedPlanId(null); setTrackingLost(false);
+    }
+  };
   const completed = run?.trace.filter((e) => e.type === "model.completed") ?? [];
   const usage = completed.reduce(
     (a, e) => {
@@ -329,9 +378,15 @@ export function App() {
             <small>真实行情 · 不执行交易</small>
           </div>
         </section>
+        <aside className="risk-disclaimer" role="note" aria-label="重要免责声明">
+          <strong>重要免责声明</strong>
+          <span>模型输出、PA 分析、setup 候选及入场／止损／止盈价格仅供研究和软件演示，不构成投资建议、交易建议或收益承诺。请自行核实信息，并自行承担使用后果。</span>
+        </aside>
         <nav className="workbench-modes" aria-label="工作台模式">
           {([["replay", "历史回放", "手动推进 · 手动分析"], ["live", "实时模拟", "MGC · 5m 执行 / 4h 背景"]] as const).map(([value, label, detail]) => <button key={value} className={workspaceMode === value ? "active" : ""} aria-pressed={workspaceMode === value} onClick={() => {
             if (workspaceMode === value) return;
+            pauseReplay();
+            setReplayView(null);
             workspaceScope.current.switchTo(value);
             setWorkspaceMode(value); setRun(null); setRunId(null); setSelected(null); setSelectedPlanId(null); setTrackingLost(false); setBusy(false); setError("");
           }}><strong>{label}</strong><span>{detail}</span></button>)}
@@ -426,7 +481,7 @@ export function App() {
                   ? `${displayMarket.authMode === "authenticated" ? "用户凭据" : "匿名访问"} · ${freshness(displayMarket)} · 数据时间 ${new Date(displayMarket.fetchedAt).toISOString().slice(0, 19).replace("T", " ")} UTC`
                   : "导入文件 · 数据时效与收盘状态由使用者确认"}
                 <br />
-                {isLive ? "等待新收盘时保持原有数据，不伪造更新。" : "仅加载已确认收盘 K 线；手动刷新，不自动推进行情或调用模型。"}
+                {isLive ? "等待新收盘时保持原有数据，不伪造更新。" : "仅加载已确认收盘 K 线；回放推进不会自动调用模型。"}
               </div>
             )}
             <div className="dataset">
@@ -435,12 +490,20 @@ export function App() {
                 已收盘 <strong>{displayBars.length ? displayCutoff + 1 : 0}</strong> / {displayBars.length} 根
               </span>
             </div>
-            <Chart bars={displayBars.slice(0, displayCutoff + 1)} selected={selected} onSelect={setSelected} forming={isLive ? live?.feed?.forming : null} plans={plans} selectedPlan={chosenPlan} priceAction={run?.priceAction} analysisCutoff={run?.cutoffAt} />
+            {!isLive && <div className="replay-toolbar">
+              <button className="secondary" disabled={!!working || !bars.length} aria-pressed={choosingStart} onClick={() => {
+                if (!choosingStart) setReplayView(displayedReplayView ?? replayViewport(bars.slice(0, cutoff + 1), selected));
+                setSelected(null); setChoosingStart(value => !value);
+              }}>{choosingStart ? "取消选择起点" : "选择回放起点"}</button>
+              <button className="secondary" disabled={!!working || choosingStart || cutoff >= bars.length - 1 || !bars.length} onClick={() => moveReplay(nextReplayFrame(cutoff, bars.length).cutoff)}>下一根 →</button>
+              <span className="small muted">{choosingStart ? "完整历史预览：用下方滑块定位，点击 K 线确认起点；Esc 取消。" : "每点击一次揭示一根 K 线，分析由你手动触发。"}</span>
+            </div>}
+            <Chart bars={!isLive && choosingStart ? bars : displayBars.slice(0, displayCutoff + 1)} selected={selected} onSelect={selectCandle} replaySelecting={!isLive && choosingStart} viewport={isLive ? null : displayedReplayView} forming={isLive ? live?.feed?.forming : null} plans={choosingStart && !isLive ? [] : plans} selectedPlan={choosingStart && !isLive ? null : chosenPlan} priceAction={run?.priceAction} analysisCutoff={run?.cutoffAt} />
             {!isLive && <div className="replay-controls">
               <button
                 className="square"
-                disabled={cutoff === 0 || !!working}
-                onClick={() => setCutoff((n) => n - 1)}
+                disabled={cutoff === 0 || !!working || choosingStart || !bars.length}
+                onClick={() => moveReplay(Math.max(0, cutoff - 1))}
                 aria-label="上一根"
               >
                 ←
@@ -450,14 +513,14 @@ export function App() {
                 type="range"
                 min="0"
                 max={Math.max(0, bars.length - 1)}
-                value={Math.min(cutoff, Math.max(0, bars.length - 1))}
+                value={choosingStart && selected ? Number(selected.slice(1)) - 1 : Math.min(cutoff, Math.max(0, bars.length - 1))}
                 disabled={!!working || !bars.length}
-                onChange={(e) => setCutoff(Number(e.target.value))}
+                onChange={(e) => moveReplay(Number(e.target.value))}
               />
               <button
                 className="square"
-                disabled={cutoff >= bars.length - 1 || !!working || !bars.length}
-                onClick={() => setCutoff((n) => n + 1)}
+                disabled={cutoff >= bars.length - 1 || !!working || !bars.length || choosingStart}
+                onClick={() => moveReplay(nextReplayFrame(cutoff, bars.length).cutoff)}
                 aria-label="下一根"
               >
                 →
@@ -468,22 +531,19 @@ export function App() {
             </div>}
             <div className="analysis-form">
               <div className="form-row">
-                <label htmlFor="mode">分析方式</label>
-                <select
-                  id="mode"
-                  value={displayedMode}
-                  disabled={!!working || (isLive && liveRunning)}
-                  onChange={(e) => setMode(e.target.value as "demo" | "model")}
-                >
-                  <option value="demo">脚本分析 · 非 LLM</option>
-                  <option value="model" disabled={!status?.configured}>
-                    真实模型{status?.configured ? "" : " · 需配置 .env"}
-                  </option>
-                </select>
+                <span id="analysis-mode-label">分析方式</span>
+                <div className="analysis-mode-switch" role="group" aria-labelledby="analysis-mode-label">
+                  <button type="button" aria-pressed={displayedMode === "demo"} disabled={liveBusy || (!!working && !(isLive && liveRunning))} onClick={() => void selectAnalysisMode("demo")}>脚本分析 <span>非 LLM</span></button>
+                  <button type="button" aria-pressed={displayedMode === "model"} disabled={!status?.configured || liveBusy || (!!working && !(isLive && liveRunning))} onClick={() => void selectAnalysisMode("model")}>真实模型 <span>{status?.configured ? "已配置" : "未加载配置"}</span></button>
+                </div>
                 <span className="mode-note">
-                  {displayedMode === "demo" ? "无需密钥，演示真实工具与校验链路" : "通过已配置服务进行模型推理"}
+                  {isLive && liveRunning ? "切换分析方式会停止当前会话，重新开始后生效。" : displayedMode === "demo" ? "无需密钥，演示真实工具与校验链路" : "通过已配置服务进行模型推理"}
                 </span>
               </div>
+              {status && !status.configured && <div className="model-config-note" role="status">
+                <span>后端未加载模型配置。修改 .env 后需重启后端，再检查状态。</span>
+                <button type="button" className="secondary" disabled={checkingConfig} onClick={() => void checkConfig()}>{checkingConfig ? "检查中…" : "重新检查配置"}</button>
+              </div>}
               <label htmlFor="question">本次关注</label>
               <textarea
                 id="question"
@@ -511,7 +571,7 @@ export function App() {
                 ) : (
                   <button
                     className="primary"
-                    disabled={!bars.length || !!working || !question.trim()}
+                    disabled={!bars.length || !!working || choosingStart || !question.trim()}
                     onClick={() => {
                       void analyze();
                     }}
@@ -525,7 +585,7 @@ export function App() {
               <span>◈</span>
               <p>
                 公开版使用 TradingView 行情、通用 PA 特征、两类 setup
-                候选与原创演示知识。候选用于观察和人工复核，不包含完整交易策略，也不会创建订单。
+                候选与原创演示知识。候选用于观察和人工复核，不包含完整交易策略，也不会创建订单。任何输出均不构成投资建议。
               </p>
             </div>
           </section>
@@ -742,7 +802,7 @@ export function App() {
         </div>
         <footer>
           <span>PA AI AGENT · PUBLIC EVALUATION BASE</span>
-          <span>本地运行 / TradingView 行情 / 可核查证据</span>
+          <span>仅供研究演示 · 非投资建议 · 风险由使用者自行承担</span>
         </footer>
       </main>
     </div>

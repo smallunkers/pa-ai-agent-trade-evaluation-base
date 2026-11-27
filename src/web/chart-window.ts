@@ -1,6 +1,12 @@
 import type { Bar } from "../core/contracts";
 import type { TradePlan } from "../core/workbench";
 
+export type ChartViewport = { start: number; end: number; top: number; bottom: number };
+export function replayViewport(bars: Bar[], selected: string | null): ChartViewport {
+  const window = chartWindow(bars.length, selected);
+  return { ...window, ...chartPriceDomain(bars.slice(window.start, window.end)) };
+}
+
 export function planOverlay(bars: Bar[], plan: TradePlan | null | undefined, cutoffAt: number) {
   if (!plan || cutoffAt < plan.cutoffAt) return null;
   const index = bars.findIndex(b => b.time === plan.confirmationTime);
