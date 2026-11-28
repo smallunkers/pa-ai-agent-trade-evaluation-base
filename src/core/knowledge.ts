@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Chunk, Document } from "./contracts";
 
+// 切分知识文档
 export function chunkDocuments(documents: Document[], maxChars = 420): Chunk[] {
   const chunks: Chunk[] = [];
   for (const doc of documents) {
@@ -97,6 +98,7 @@ export class Retriever {
       throw new Error("Vector index does not match corpus or embedding model; rebuild it");
     this.mode = index && embedding ? "hybrid" : "lexical";
   }
+  // 知识搜索
   async search(query: string, limit: number, signal: AbortSignal): Promise<Chunk[]> {
     signal.throwIfAborted();
     const lexical = lexicalRank(query, this.chunks).slice(0, 20);

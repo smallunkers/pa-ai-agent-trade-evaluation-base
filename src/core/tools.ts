@@ -8,7 +8,8 @@ const sourceArgs = z.strictObject({ ref: z.string().regex(/^K\d+$/) });
 export const toolDefinitions = [
   {
     name: "read_bars",
-    description: "从本次固定快照中的 from 编号开始，按时间向后核对最多 limit 根已收盘 K 线；包含起始 K 线，最多 50 根。初始上下文已提供整个分析范围，不能读取范围起点之前或截止之后的数据。",
+    description:
+      "从本次固定快照中的 from 编号开始，按时间向后核对最多 limit 根已收盘 K 线；包含起始 K 线，最多 50 根。初始上下文已提供整个分析范围，不能读取范围起点之前或截止之后的数据。",
     parameters: z.toJSONSchema(barsArgs),
   },
   {

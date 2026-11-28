@@ -49,7 +49,6 @@ export type Snapshot = Readonly<{
   analysisWindow: AnalysisWindow;
   indicators: Indicators;
   background: Background;
-  plans: TradePlan[];
   facts: {
     count: number;
     lastClose: number;
@@ -73,6 +72,7 @@ export const analysisSchema = z.strictObject({
   evidence: z.array(z.string().regex(/^(B\d+|H\d+|K\d+)$/)).max(10),
   counterEvidence: z.array(z.string().regex(/^(B\d+|H\d+|K\d+)$/)).max(10),
   selectedPlanId: z.string().min(1).max(100).nullable().optional(),
+  selectedSetupId: z.string().min(1).max(100).nullable().optional(),
   uncertainties: z.array(z.string().min(1).max(300)).max(5),
   nextWatch: z.string().min(1).max(500),
 });

@@ -55,9 +55,13 @@ export function App() {
   const [checkingConfig, setCheckingConfig] = useState(false);
   const checkConfig = async () => {
     setCheckingConfig(true);
-    try { setStatus(await api<Status>("/api/status")); }
-    catch { setError("配置状态读取失败，请检查后端是否正在运行。"); }
-    finally { setCheckingConfig(false); }
+    try {
+      setStatus(await api<Status>("/api/status"));
+    } catch {
+      setError("配置状态读取失败，请检查后端是否正在运行。");
+    } finally {
+      setCheckingConfig(false);
+    }
   };
   const [question, setQuestion] = useState(defaultQuestion),
     [error, setError] = useState(""),
@@ -68,7 +72,9 @@ export function App() {
     [tab, setTab] = useState<"analysis" | "trace" | "knowledge">("analysis");
   const [choosingStart, setChoosingStart] = useState(false);
   const [replayView, setReplayView] = useState<ChartViewport | null>(null);
-  const pauseReplay = () => { setChoosingStart(false); };
+  const pauseReplay = () => {
+    setChoosingStart(false);
+  };
   const [knowledge, setKnowledge] = useState<Chunk[]>([]),
     [sourceRef, setSourceRef] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -152,38 +158,59 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
     let receivedEvent = false;
-    void api<LiveState>("/api/live", { signal: controller.signal }).then(value => { if (!controller.signal.aborted && !receivedEvent) setLive(value); }).catch(() => {});
+    void api<LiveState>("/api/live", { signal: controller.signal })
+      .then((value) => {
+        if (!controller.signal.aborted && !receivedEvent) setLive(value);
+      })
+      .catch(() => {});
     const events = new EventSource("/api/live/events");
-    events.addEventListener("state", event => {
-      try { receivedEvent = true; setLive(JSON.parse((event as MessageEvent<string>).data) as LiveState); setLiveDisconnected(false); }
-      catch { setLiveDisconnected(true); }
+    events.addEventListener("state", (event) => {
+      try {
+        receivedEvent = true;
+        setLive(JSON.parse((event as MessageEvent<string>).data) as LiveState);
+        setLiveDisconnected(false);
+      } catch {
+        setLiveDisconnected(true);
+      }
     });
     events.onerror = () => setLiveDisconnected(true);
-    return () => { controller.abort(); events.close(); };
+    return () => {
+      controller.abort();
+      events.close();
+    };
   }, []);
   useEffect(() => {
     if (workspaceMode === "live" && live?.runId) setRunId(live.runId);
   }, [workspaceMode, live?.runId]);
   const liveAction = async (action: "start" | "stop" | "analyze") => {
     const accepts = workspaceScope.current.capture();
-    setLiveBusy(true); setError("");
+    setLiveBusy(true);
+    setError("");
     try {
       const value = await api<LiveState>(`/api/live/${action}`, {
-        method: "POST", body: JSON.stringify(action === "start" ? { mode, question } : {}),
+        method: "POST",
+        body: JSON.stringify(action === "start" ? { mode, question } : {}),
       });
       setLive(value);
       if (accepts() && value.runId) setRunId(value.runId);
-    } catch (e) { if (accepts()) setError(e instanceof Error ? errorText(e.message) : "实时会话请求失败"); }
-    finally { setLiveBusy(false); }
+    } catch (e) {
+      if (accepts()) setError(e instanceof Error ? errorText(e.message) : "实时会话请求失败");
+    } finally {
+      setLiveBusy(false);
+    }
   };
   const searchKnowledge = async () => {
-    setSearchBusy(true); setError("");
+    setSearchBusy(true);
+    setError("");
     try {
       const value = await api<Chunk[]>(`/api/knowledge?q=${encodeURIComponent(search.trim())}`);
       setSearchHits(value);
       setSearchMode(status?.retrieval ?? "keyword");
-    } catch { setError("知识检索失败，请稍后重试。"); }
-    finally { setSearchBusy(false); }
+    } catch {
+      setError("知识检索失败，请稍后重试。");
+    } finally {
+      setSearchBusy(false);
+    }
   };
   useEffect(() => {
     if (!runId) return;
@@ -197,7 +224,9 @@ export function App() {
         setRun(value);
         setTrackingLost(false);
       },
-      lost: () => { if (accepts()) setTrackingLost(true); },
+      lost: () => {
+        if (accepts()) setTrackingLost(true);
+      },
       signal: controller.signal,
     });
     return () => controller.abort();
@@ -210,7 +239,14 @@ export function App() {
     try {
       const result = await api<{ id: string }>("/api/runs", {
         method: "POST",
-        body: JSON.stringify({ bars, cutoff, mode, question, ...(market ? { market } : {}), ...(background ? { background } : {}) }),
+        body: JSON.stringify({
+          bars,
+          cutoff,
+          mode,
+          question,
+          ...(market ? { market } : {}),
+          ...(background ? { background } : {}),
+        }),
       });
       if (!accepts()) return;
       setRun(null);
@@ -230,7 +266,12 @@ export function App() {
       if (file.size > 1900000) throw new Error("文件过大，最多导入 5,000 根五分钟 K 线。");
       const parsed: unknown = JSON.parse(await file.text());
       if (!accepts()) return;
-      const { bars: data, background: parsedBackground, symbol: importedSymbol, delaySeconds } = parseHistoryImport(parsed);
+      const {
+        bars: data,
+        background: parsedBackground,
+        symbol: importedSymbol,
+        delaySeconds,
+      } = parseHistoryImport(parsed);
       setBars(data);
       setReplayView(null);
       setBackground(parsedBackground);
@@ -293,27 +334,33 @@ export function App() {
       <p className="muted small">没有额外引用</p>
     );
   const isLive = workspaceMode === "live";
-  const displayBars = isLive ? live?.feed?.bars ?? [] : bars;
+  const displayBars = isLive ? (live?.feed?.bars ?? []) : bars;
   const displayCutoff = isLive ? displayBars.length - 1 : cutoff;
   const displayMarket = isLive ? live?.feed?.source : market;
   const displayedCutoffAt = displayBars[displayCutoff] ? displayBars[displayCutoff]!.time + 300000 : null;
   const stale = !!run && displayedCutoffAt !== run.cutoffAt;
   const plans = run?.plans ?? [];
-  const chosenPlan = plans.find(p => p.id === (selectedPlanId ?? run?.result?.selectedPlanId)) ?? null;
+  const chosenPlan = plans.find((p) => p.id === (selectedPlanId ?? run?.result?.selectedPlanId)) ?? null;
   const liveRunning = !!live && live.status !== "stopped" && live.status !== "error";
   const selectAnalysisMode = async (next: "demo" | "model") => {
     if (next === (isLive && liveRunning ? live.mode : mode)) return;
     const accepts = workspaceScope.current.capture();
     if (isLive && liveRunning) {
-      setLiveBusy(true); setError("");
+      setLiveBusy(true);
+      setError("");
       try {
         const stopped = await api<LiveState>("/api/live/stop", { method: "POST" });
         setLive(stopped);
         if (!accepts()) return;
-        setRun(null); setRunId(null); setTrackingLost(false);
+        setRun(null);
+        setRunId(null);
+        setTrackingLost(false);
         setMode(next);
-      } catch { if (accepts()) setError("停止实时会话失败，分析方式未切换，请重试。"); }
-      finally { setLiveBusy(false); }
+      } catch {
+        if (accepts()) setError("停止实时会话失败，分析方式未切换，请重试。");
+      } finally {
+        setLiveBusy(false);
+      }
     } else setMode(next);
   };
   const displayedMode = isLive && liveRunning ? live.mode : mode;
@@ -321,10 +368,14 @@ export function App() {
   const working = busy || (!isLive && marketBusy) || run?.status === "running";
   // Pan only when playback reaches the edge; keep candle spacing and the saved price scale.
   const replayShift = replayView && !choosingStart ? Math.max(0, cutoff - replayView.end + 1) : 0;
-  const displayedReplayView = replayView ? { ...replayView, start: replayView.start + replayShift, end: replayView.end + replayShift } : null;
+  const displayedReplayView = replayView
+    ? { ...replayView, start: replayView.start + replayShift, end: replayView.end + replayShift }
+    : null;
   useEffect(() => {
     if (!choosingStart) return;
-    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setChoosingStart(false); };
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setChoosingStart(false);
+    };
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
   }, [choosingStart]);
@@ -339,7 +390,10 @@ export function App() {
     if (!isLive && choosingStart && !working) {
       setCutoff(Number(ref.slice(1)) - 1);
       setChoosingStart(false);
-      setRun(null); setRunId(null); setSelectedPlanId(null); setTrackingLost(false);
+      setRun(null);
+      setRunId(null);
+      setSelectedPlanId(null);
+      setTrackingLost(false);
     }
   };
   const completed = run?.trace.filter((e) => e.type === "model.completed") ?? [];
@@ -380,16 +434,41 @@ export function App() {
         </section>
         <aside className="risk-disclaimer" role="note" aria-label="重要免责声明">
           <strong>重要免责声明</strong>
-          <span>模型输出、PA 分析、setup 候选及入场／止损／止盈价格仅供研究和软件演示，不构成投资建议、交易建议或收益承诺。请自行核实信息，并自行承担使用后果。</span>
+          <span>
+            模型输出、PA 分析、setup
+            候选及入场／止损／止盈价格仅供研究和软件演示，不构成投资建议、交易建议或收益承诺。请自行核实信息，并自行承担使用后果。
+          </span>
         </aside>
         <nav className="workbench-modes" aria-label="工作台模式">
-          {([["replay", "历史回放", "手动推进 · 手动分析"], ["live", "实时模拟", "MGC · 5m 执行 / 4h 背景"]] as const).map(([value, label, detail]) => <button key={value} className={workspaceMode === value ? "active" : ""} aria-pressed={workspaceMode === value} onClick={() => {
-            if (workspaceMode === value) return;
-            pauseReplay();
-            setReplayView(null);
-            workspaceScope.current.switchTo(value);
-            setWorkspaceMode(value); setRun(null); setRunId(null); setSelected(null); setSelectedPlanId(null); setTrackingLost(false); setBusy(false); setError("");
-          }}><strong>{label}</strong><span>{detail}</span></button>)}
+          {(
+            [
+              ["replay", "历史回放", "手动推进 · 手动分析"],
+              ["live", "实时模拟", "MGC · 5m 执行 / 4h 背景"],
+            ] as const
+          ).map(([value, label, detail]) => (
+            <button
+              key={value}
+              className={workspaceMode === value ? "active" : ""}
+              aria-pressed={workspaceMode === value}
+              onClick={() => {
+                if (workspaceMode === value) return;
+                pauseReplay();
+                setReplayView(null);
+                workspaceScope.current.switchTo(value);
+                setWorkspaceMode(value);
+                setRun(null);
+                setRunId(null);
+                setSelected(null);
+                setSelectedPlanId(null);
+                setTrackingLost(false);
+                setBusy(false);
+                setError("");
+              }}
+            >
+              <strong>{label}</strong>
+              <span>{detail}</span>
+            </button>
+          ))}
         </nav>
         {error && (
           <div className="alert" role="alert">
@@ -441,47 +520,73 @@ export function App() {
                 }}
               />
             </div>
-            {!isLive && <div className="market-loader">
-              <label htmlFor="market-symbol">TradingView 品种</label>
-              <input
-                id="market-symbol"
-                value={symbol}
-                maxLength={85}
-                disabled={!!working || !initialized}
-                onChange={(e) => setSymbol(e.target.value)}
-                placeholder="COMEX_MINI:MGC1!"
-                list="market-symbols"
-              />
-              <datalist id="market-symbols">
-                <option value="COMEX_MINI:MGC1!" />
-                <option value="CME_MINI:MES1!" />
-                <option value="BINANCE:ETHUSDT" />
-                <option value="BINANCE:ETHUSDT.P" />
-              </datalist>
-              <button
-                className="secondary"
-                disabled={!!working || !initialized || !symbol.trim()}
-                onClick={() => {
-                  void refreshMarket();
-                }}
-              >
-                {marketBusy ? "加载中…" : "加载 / 刷新"}
-              </button>
-            </div>}
-            {isLive && <div className="live-status" role="status">
-              <div><strong>COMEX_MINI:MGC1! · 5m / 4h</strong><span className={`tag ${live?.status === "ready" ? "live-ready" : ""}`}>{({ stopped: "已停止", connecting: "连接中", ready: "持续订阅", reconnecting: "重连中", error: "连接错误" } as const)[live?.status ?? "stopped"]}</span></div>
-              <p>{live?.message ?? "开始后持续接收行情；每个新确认 5m 收盘自动分析。"}</p>
-              {liveDisconnected && <p className="status-warning">浏览器状态流已断开，正在重连；当前显示可能滞后。</p>}
-              <p className="small muted">4h 仅使用在 5m 截止前已收盘的数据。未收盘 K 线独立显示，不进入分析。{displayedMode === "model" && "真实模型会在每个新确认收盘调用。"}</p>
-              {!!live?.skippedCloses && <p className="small">模型忙碌期间已合并 {live.skippedCloses} 个中间收盘，仅保留最新待分析截止。</p>}
-            </div>}
+            {!isLive && (
+              <div className="market-loader">
+                <label htmlFor="market-symbol">TradingView 品种</label>
+                <input
+                  id="market-symbol"
+                  value={symbol}
+                  maxLength={85}
+                  disabled={!!working || !initialized}
+                  onChange={(e) => setSymbol(e.target.value)}
+                  placeholder="COMEX_MINI:MGC1!"
+                  list="market-symbols"
+                />
+                <datalist id="market-symbols">
+                  <option value="COMEX_MINI:MGC1!" />
+                  <option value="CME_MINI:MES1!" />
+                  <option value="BINANCE:ETHUSDT" />
+                  <option value="BINANCE:ETHUSDT.P" />
+                </datalist>
+                <button
+                  className="secondary"
+                  disabled={!!working || !initialized || !symbol.trim()}
+                  onClick={() => {
+                    void refreshMarket();
+                  }}
+                >
+                  {marketBusy ? "加载中…" : "加载 / 刷新"}
+                </button>
+              </div>
+            )}
+            {isLive && (
+              <div className="live-status" role="status">
+                <div>
+                  <strong>COMEX_MINI:MGC1! · 5m / 4h</strong>
+                  <span className={`tag ${live?.status === "ready" ? "live-ready" : ""}`}>
+                    {
+                      (
+                        {
+                          stopped: "已停止",
+                          connecting: "连接中",
+                          ready: "持续订阅",
+                          reconnecting: "重连中",
+                          error: "连接错误",
+                        } as const
+                      )[live?.status ?? "stopped"]
+                    }
+                  </span>
+                </div>
+                <p>{live?.message ?? "开始后持续接收行情；每个新确认 5m 收盘自动分析。"}</p>
+                {liveDisconnected && <p className="status-warning">浏览器状态流已断开，正在重连；当前显示可能滞后。</p>}
+                <p className="small muted">
+                  4h 仅使用在 5m 截止前已收盘的数据。未收盘 K 线独立显示，不进入分析。
+                  {displayedMode === "model" && "真实模型会在每个新确认收盘调用。"}
+                </p>
+                {!!live?.skippedCloses && (
+                  <p className="small">模型忙碌期间已合并 {live.skippedCloses} 个中间收盘，仅保留最新待分析截止。</p>
+                )}
+              </div>
+            )}
             {displayMarket && (
               <div className="market-freshness">
                 {displayMarket.provider === "tradingview"
                   ? `${displayMarket.authMode === "authenticated" ? "用户凭据" : "匿名访问"} · ${freshness(displayMarket)} · 数据时间 ${new Date(displayMarket.fetchedAt).toISOString().slice(0, 19).replace("T", " ")} UTC`
                   : "导入文件 · 数据时效与收盘状态由使用者确认"}
                 <br />
-                {isLive ? "等待新收盘时保持原有数据，不伪造更新。" : "仅加载已确认收盘 K 线；回放推进不会自动调用模型。"}
+                {isLive
+                  ? "等待新收盘时保持原有数据，不伪造更新。"
+                  : "仅加载已确认收盘 K 线；回放推进不会自动调用模型。"}
               </div>
             )}
             <div className="dataset">
@@ -490,60 +595,125 @@ export function App() {
                 已收盘 <strong>{displayBars.length ? displayCutoff + 1 : 0}</strong> / {displayBars.length} 根
               </span>
             </div>
-            {!isLive && <div className="replay-toolbar">
-              <button className="secondary" disabled={!!working || !bars.length} aria-pressed={choosingStart} onClick={() => {
-                if (!choosingStart) setReplayView(displayedReplayView ?? replayViewport(bars.slice(0, cutoff + 1), selected));
-                setSelected(null); setChoosingStart(value => !value);
-              }}>{choosingStart ? "取消选择起点" : "选择回放起点"}</button>
-              <button className="secondary" disabled={!!working || choosingStart || cutoff >= bars.length - 1 || !bars.length} onClick={() => moveReplay(nextReplayFrame(cutoff, bars.length).cutoff)}>下一根 →</button>
-              <span className="small muted">{choosingStart ? "完整历史预览：用下方滑块定位，点击 K 线确认起点；Esc 取消。" : "每点击一次揭示一根 K 线，分析由你手动触发。"}</span>
-            </div>}
-            <Chart bars={!isLive && choosingStart ? bars : displayBars.slice(0, displayCutoff + 1)} selected={selected} onSelect={selectCandle} replaySelecting={!isLive && choosingStart} viewport={isLive ? null : displayedReplayView} forming={isLive ? live?.feed?.forming : null} plans={choosingStart && !isLive ? [] : plans} selectedPlan={choosingStart && !isLive ? null : chosenPlan} priceAction={run?.priceAction} analysisCutoff={run?.cutoffAt} />
-            {!isLive && <div className="replay-controls">
-              <button
-                className="square"
-                disabled={cutoff === 0 || !!working || choosingStart || !bars.length}
-                onClick={() => moveReplay(Math.max(0, cutoff - 1))}
-                aria-label="上一根"
-              >
-                ←
-              </button>
-              <input
-                aria-label="回放截止K线"
-                type="range"
-                min="0"
-                max={Math.max(0, bars.length - 1)}
-                value={choosingStart && selected ? Number(selected.slice(1)) - 1 : Math.min(cutoff, Math.max(0, bars.length - 1))}
-                disabled={!!working || !bars.length}
-                onChange={(e) => moveReplay(Number(e.target.value))}
-              />
-              <button
-                className="square"
-                disabled={cutoff >= bars.length - 1 || !!working || !bars.length || choosingStart}
-                onClick={() => moveReplay(nextReplayFrame(cutoff, bars.length).cutoff)}
-                aria-label="下一根"
-              >
-                →
-              </button>
-              <span className="cutoff">
-                {bars[cutoff] ? new Date(bars[cutoff]!.time + 300000).toISOString().slice(11, 16) : "--:--"} UTC 收盘
-              </span>
-            </div>}
+            {!isLive && (
+              <div className="replay-toolbar">
+                <button
+                  className="secondary"
+                  disabled={!!working || !bars.length}
+                  aria-pressed={choosingStart}
+                  onClick={() => {
+                    if (!choosingStart)
+                      setReplayView(displayedReplayView ?? replayViewport(bars.slice(0, cutoff + 1), selected));
+                    setSelected(null);
+                    setChoosingStart((value) => !value);
+                  }}
+                >
+                  {choosingStart ? "取消选择起点" : "选择回放起点"}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={!!working || choosingStart || cutoff >= bars.length - 1 || !bars.length}
+                  onClick={() => moveReplay(nextReplayFrame(cutoff, bars.length).cutoff)}
+                >
+                  下一根 →
+                </button>
+                <span className="small muted">
+                  {choosingStart
+                    ? "完整历史预览：用下方滑块定位，点击 K 线确认起点；Esc 取消。"
+                    : "每点击一次揭示一根 K 线，分析由你手动触发。"}
+                </span>
+              </div>
+            )}
+            <Chart
+              bars={!isLive && choosingStart ? bars : displayBars.slice(0, displayCutoff + 1)}
+              selected={selected}
+              onSelect={selectCandle}
+              replaySelecting={!isLive && choosingStart}
+              viewport={isLive ? null : displayedReplayView}
+              forming={isLive ? live?.feed?.forming : null}
+              plans={choosingStart && !isLive ? [] : plans}
+              selectedPlan={choosingStart && !isLive ? null : chosenPlan}
+              priceAction={run?.priceAction}
+              analysisCutoff={run?.cutoffAt}
+            />
+            {!isLive && (
+              <div className="replay-controls">
+                <button
+                  className="square"
+                  disabled={cutoff === 0 || !!working || choosingStart || !bars.length}
+                  onClick={() => moveReplay(Math.max(0, cutoff - 1))}
+                  aria-label="上一根"
+                >
+                  ←
+                </button>
+                <input
+                  aria-label="回放截止K线"
+                  type="range"
+                  min="0"
+                  max={Math.max(0, bars.length - 1)}
+                  value={
+                    choosingStart && selected
+                      ? Number(selected.slice(1)) - 1
+                      : Math.min(cutoff, Math.max(0, bars.length - 1))
+                  }
+                  disabled={!!working || !bars.length}
+                  onChange={(e) => moveReplay(Number(e.target.value))}
+                />
+                <button
+                  className="square"
+                  disabled={cutoff >= bars.length - 1 || !!working || !bars.length || choosingStart}
+                  onClick={() => moveReplay(nextReplayFrame(cutoff, bars.length).cutoff)}
+                  aria-label="下一根"
+                >
+                  →
+                </button>
+                <span className="cutoff">
+                  {bars[cutoff] ? new Date(bars[cutoff]!.time + 300000).toISOString().slice(11, 16) : "--:--"} UTC 收盘
+                </span>
+              </div>
+            )}
             <div className="analysis-form">
               <div className="form-row">
                 <span id="analysis-mode-label">分析方式</span>
                 <div className="analysis-mode-switch" role="group" aria-labelledby="analysis-mode-label">
-                  <button type="button" aria-pressed={displayedMode === "demo"} disabled={liveBusy || (!!working && !(isLive && liveRunning))} onClick={() => void selectAnalysisMode("demo")}>脚本分析 <span>非 LLM</span></button>
-                  <button type="button" aria-pressed={displayedMode === "model"} disabled={!status?.configured || liveBusy || (!!working && !(isLive && liveRunning))} onClick={() => void selectAnalysisMode("model")}>真实模型 <span>{status?.configured ? "已配置" : "未加载配置"}</span></button>
+                  <button
+                    type="button"
+                    aria-pressed={displayedMode === "demo"}
+                    disabled={liveBusy || (!!working && !(isLive && liveRunning))}
+                    onClick={() => void selectAnalysisMode("demo")}
+                  >
+                    脚本分析 <span>非 LLM</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={displayedMode === "model"}
+                    disabled={!status?.configured || liveBusy || (!!working && !(isLive && liveRunning))}
+                    onClick={() => void selectAnalysisMode("model")}
+                  >
+                    真实模型 <span>{status?.configured ? "已配置" : "未加载配置"}</span>
+                  </button>
                 </div>
                 <span className="mode-note">
-                  {isLive && liveRunning ? "切换分析方式会停止当前会话，重新开始后生效。" : displayedMode === "demo" ? "无需密钥，演示真实工具与校验链路" : "通过已配置服务进行模型推理"}
+                  {isLive && liveRunning
+                    ? "切换分析方式会停止当前会话，重新开始后生效。"
+                    : displayedMode === "demo"
+                      ? "无需密钥，演示真实工具与校验链路"
+                      : "通过已配置服务进行模型推理"}
                 </span>
               </div>
-              {status && !status.configured && <div className="model-config-note" role="status">
-                <span>后端未加载模型配置。修改 .env 后需重启后端，再检查状态。</span>
-                <button type="button" className="secondary" disabled={checkingConfig} onClick={() => void checkConfig()}>{checkingConfig ? "检查中…" : "重新检查配置"}</button>
-              </div>}
+              {status && !status.configured && (
+                <div className="model-config-note" role="status">
+                  <span>后端未加载模型配置。修改 .env 后需重启后端，再检查状态。</span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={checkingConfig}
+                    onClick={() => void checkConfig()}
+                  >
+                    {checkingConfig ? "检查中…" : "重新检查配置"}
+                  </button>
+                </div>
+              )}
               <label htmlFor="question">本次关注</label>
               <textarea
                 id="question"
@@ -553,11 +723,31 @@ export function App() {
                 disabled={!!working || (isLive && liveRunning)}
               />
               <div className="form-actions">
-                <span className="muted small">分析截止前最多 {analysisPolicy.maxBars} 根，重点最近 {analysisPolicy.targetFocusBars} 根</span>
-                {isLive ? <div className="live-actions">
-                  <button className={liveRunning ? "secondary" : "primary"} disabled={liveBusy || (!liveRunning && (!question.trim() || (mode === "model" && !status?.configured)))} onClick={() => void liveAction(liveRunning ? "stop" : "start")}>{liveBusy ? "处理中…" : liveRunning ? "停止实时会话" : "开始实时模拟 →"}</button>
-                  {liveRunning && <button className="secondary" disabled={liveBusy || !!working || !displayBars.length} onClick={() => void liveAction("analyze")}>重新分析当前收盘</button>}
-                </div> : run?.status === "running" ? (
+                <span className="muted small">
+                  分析截止前最多 {analysisPolicy.maxBars} 根，重点最近 {analysisPolicy.targetFocusBars} 根
+                </span>
+                {isLive ? (
+                  <div className="live-actions">
+                    <button
+                      className={liveRunning ? "secondary" : "primary"}
+                      disabled={
+                        liveBusy || (!liveRunning && (!question.trim() || (mode === "model" && !status?.configured)))
+                      }
+                      onClick={() => void liveAction(liveRunning ? "stop" : "start")}
+                    >
+                      {liveBusy ? "处理中…" : liveRunning ? "停止实时会话" : "开始实时模拟 →"}
+                    </button>
+                    {liveRunning && (
+                      <button
+                        className="secondary"
+                        disabled={liveBusy || !!working || !displayBars.length}
+                        onClick={() => void liveAction("analyze")}
+                      >
+                        重新分析当前收盘
+                      </button>
+                    )}
+                  </div>
+                ) : run?.status === "running" ? (
                   <button
                     className="secondary"
                     onClick={() => {
@@ -633,41 +823,148 @@ export function App() {
                         {run.market ? `${run.market.symbol} · ` : ""}分析截止{" "}
                         {new Date(run.cutoffAt).toISOString().slice(0, 16).replace("T", " ")} UTC
                       </div>
-                      {stale && <div className="result-stale" role="status">
-                        历史结果 · {isLive ? "等待当前收盘分析更新。" : displayedCutoffAt !== null && displayedCutoffAt < run.cutoffAt ? "回放早于分析截止，已隐藏未来候选与三价。" : "回放已移动，此结果仍绑定原分析截止。"}
-                        {!isLive && <button className="citation" onClick={() => {
-                          const index = bars.findIndex(b => b.time + 300000 === run.cutoffAt);
-                          if (index >= 0) setCutoff(index);
-                        }}>定位结果截止 ↗</button>}
-                      </div>}
-                      {(run.indicators || run.background) && <div className="indicator-panel">
-                        <h4>指标与 4h 背景</h4>
-                        {run.indicators && <p>5m EMA20 <strong>{run.indicators.ema20?.toFixed(2) ?? "暖机不足"}</strong> · ATR14 <strong>{run.indicators.atr14?.toFixed(2) ?? "暖机不足"}</strong><br />结构：{({ rising: "上升", falling: "下降", mixed: "混合", insufficient: "数据不足" } as const)[run.indicators.structure]}</p>}
-                        {run.background ? <>
-                          <p>4h：{({ ready: "就绪", insufficient: "数据不足", missing: "缺失" } as const)[run.background.status]} · {run.background.bars.length} 根<br />{run.background.note}</p>
-                          {run.background.cutoffAt && <p className="small muted">背景截止 {new Date(run.background.cutoffAt).toISOString().slice(0, 16).replace("T", " ")} UTC</p>}
-                          {run.background.status === "ready" && <p className="small">EMA20 {run.background.indicators.ema20?.toFixed(2) ?? "暖机不足"} · 结构 {run.background.indicators.structure} · 区间 {Math.min(...run.background.bars.map(b => b.low)).toFixed(1)}–{Math.max(...run.background.bars.map(b => b.high)).toFixed(1)}</p>}
-                          {run.background.bars.filter(b => b.ref === sourceRef).map(b => <p key={b.ref} className="background-citation"><strong>{b.ref} · 已保存 4h 证据</strong><br />{new Date(b.time).toISOString().slice(0, 16).replace("T", " ")} UTC<br />O {b.open} · H {b.high} · L {b.low} · C {b.close}</p>)}
-                        </> : <p>4h 背景缺失，当前仅研究 5m。</p>}
-                        <small className="muted">指标基于最多 50 根窗口；截断影响暖机。拐点仅使用已确认结构。</small>
-                      </div>}
+                      {stale && (
+                        <div className="result-stale" role="status">
+                          历史结果 ·{" "}
+                          {isLive
+                            ? "等待当前收盘分析更新。"
+                            : displayedCutoffAt !== null && displayedCutoffAt < run.cutoffAt
+                              ? "回放早于分析截止，已隐藏未来候选与三价。"
+                              : "回放已移动，此结果仍绑定原分析截止。"}
+                          {!isLive && (
+                            <button
+                              className="citation"
+                              onClick={() => {
+                                const index = bars.findIndex((b) => b.time + 300000 === run.cutoffAt);
+                                if (index >= 0) setCutoff(index);
+                              }}
+                            >
+                              定位结果截止 ↗
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {(run.indicators || run.background) && (
+                        <div className="indicator-panel">
+                          <h4>指标与 4h 背景</h4>
+                          {run.indicators && (
+                            <p>
+                              5m EMA20 <strong>{run.indicators.ema20?.toFixed(2) ?? "暖机不足"}</strong> · ATR14{" "}
+                              <strong>{run.indicators.atr14?.toFixed(2) ?? "暖机不足"}</strong>
+                              <br />
+                              结构：
+                              {
+                                ({ rising: "上升", falling: "下降", mixed: "混合", insufficient: "数据不足" } as const)[
+                                  run.indicators.structure
+                                ]
+                              }
+                            </p>
+                          )}
+                          {run.background ? (
+                            <>
+                              <p>
+                                4h：
+                                {
+                                  ({ ready: "就绪", insufficient: "数据不足", missing: "缺失" } as const)[
+                                    run.background.status
+                                  ]
+                                }{" "}
+                                · {run.background.bars.length} 根<br />
+                                {run.background.note}
+                              </p>
+                              {run.background.cutoffAt && (
+                                <p className="small muted">
+                                  背景截止{" "}
+                                  {new Date(run.background.cutoffAt).toISOString().slice(0, 16).replace("T", " ")} UTC
+                                </p>
+                              )}
+                              {run.background.status === "ready" && (
+                                <p className="small">
+                                  EMA20 {run.background.indicators.ema20?.toFixed(2) ?? "暖机不足"} · 结构{" "}
+                                  {run.background.indicators.structure} · 区间{" "}
+                                  {Math.min(...run.background.bars.map((b) => b.low)).toFixed(1)}–
+                                  {Math.max(...run.background.bars.map((b) => b.high)).toFixed(1)}
+                                </p>
+                              )}
+                              {run.background.bars
+                                .filter((b) => b.ref === sourceRef)
+                                .map((b) => (
+                                  <p key={b.ref} className="background-citation">
+                                    <strong>{b.ref} · 已保存 4h 证据</strong>
+                                    <br />
+                                    {new Date(b.time).toISOString().slice(0, 16).replace("T", " ")} UTC
+                                    <br />O {b.open} · H {b.high} · L {b.low} · C {b.close}
+                                  </p>
+                                ))}
+                            </>
+                          ) : (
+                            <p>4h 背景缺失，当前仅研究 5m。</p>
+                          )}
+                          <small className="muted">指标基于最多 50 根窗口；截断影响暖机。拐点仅使用已确认结构。</small>
+                        </div>
+                      )}
                       <div className="plan-panel">
-                        <h4>候选价格与当前计划 <small>· MGC 三价模板</small></h4>
-                        {plans.length ? <>
-                          <p className="small muted">{run.result?.selectedPlanId ? "模型采用的计划已标注；可切换候选查看条件价格。" : "尚无最终采用计划。候选价格仅供条件观察。"}</p>
-                          <div className="plan-options">{plans.map(plan => <button key={plan.id} className={chosenPlan?.id === plan.id ? "active" : ""} onClick={() => setSelectedPlanId(plan.id)}>{plan.name} · {plan.direction === "long" ? "多" : "空"}{run.result?.selectedPlanId === plan.id ? " · 已采用" : " · 候选"}</button>)}</div>
-                          {chosenPlan && <div className="plan-detail">
-                            <div className="plan-prices"><span>入场<strong>{chosenPlan.entry.toFixed(1)}</strong></span><span>止损<strong>{chosenPlan.stop.toFixed(1)}</strong></span><span>目标<strong>{chosenPlan.target.toFixed(1)}</strong></span></div>
-                            <p>初始风险 {chosenPlan.risk.toFixed(1)} · {chosenPlan.rewardRisk}R</p>
-                            <p>触发：{chosenPlan.trigger}</p><p>失效：{chosenPlan.invalidation}</p>
-                            {citations(chosenPlan.evidence)}
-                          </div>}
-                        </> : <p className="small muted">{run.plans ? "当前没有满足条件的价格候选，等待新的确认。" : "旧记录未保存价格计划，不追算历史三价。"}</p>}
+                        <h4>
+                          当前条件计划 <small>· MGC 三价模板</small>
+                        </h4>
+                        {plans.length ? (
+                          <>
+                            <p className="small muted">
+                              {run.result?.selectedSetupId
+                                ? "选中 setup 后由后端计算三价；模型未评估最终价格。"
+                                : "已保存的历史计划，仅供条件观察。"}
+                            </p>
+                            <div className="plan-options">
+                              {plans.map((plan) => (
+                                <button
+                                  key={plan.id}
+                                  className={chosenPlan?.id === plan.id ? "active" : ""}
+                                  onClick={() => setSelectedPlanId(plan.id)}
+                                >
+                                  {plan.name} · {plan.direction === "long" ? "多" : "空"}
+                                  {run.result?.selectedPlanId === plan.id ? " · 已采用" : " · 候选"}
+                                </button>
+                              ))}
+                            </div>
+                            {chosenPlan && (
+                              <div className="plan-detail">
+                                <div className="plan-prices">
+                                  <span>
+                                    入场<strong>{chosenPlan.entry.toFixed(1)}</strong>
+                                  </span>
+                                  <span>
+                                    止损<strong>{chosenPlan.stop.toFixed(1)}</strong>
+                                  </span>
+                                  <span>
+                                    目标<strong>{chosenPlan.target.toFixed(1)}</strong>
+                                  </span>
+                                </div>
+                                <p>
+                                  初始风险 {chosenPlan.risk.toFixed(1)} · {chosenPlan.rewardRisk}R
+                                </p>
+                                <p>触发：{chosenPlan.trigger}</p>
+                                <p>失效：{chosenPlan.invalidation}</p>
+                                {citations(chosenPlan.evidence)}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <p className="small muted">
+                            {run.plans
+                              ? run.result?.selectedSetupId ? "已选择 setup，但品种配置或价格校验未通过，未生成三价计划。" : "本次未选择 setup，不生成三价计划。"
+                              : "旧记录未保存价格计划，不追算历史三价。"}
+                          </p>
+                        )}
                       </div>
-                      {run.analysisWindow && <p className="market-freshness">
-                        分析范围 {run.analysisWindow.range.first}–{run.analysisWindow.range.last}（{run.analysisWindow.range.count} 根）<br />
-                        重点区间 {run.analysisWindow.focus.first}–{run.analysisWindow.focus.last}（{run.analysisWindow.focus.count} 根）
-                      </p>}
+                      {run.analysisWindow && (
+                        <p className="market-freshness">
+                          分析范围 {run.analysisWindow.range.first}–{run.analysisWindow.range.last}（
+                          {run.analysisWindow.range.count} 根）
+                          <br />
+                          重点区间 {run.analysisWindow.focus.first}–{run.analysisWindow.focus.last}（
+                          {run.analysisWindow.focus.count} 根）
+                        </p>
+                      )}
                       {run.priceAction && <PriceActionPanel value={run.priceAction} onSelect={cite} />}
                       {run.status === "running" && (
                         <div className="loading">
@@ -775,13 +1072,53 @@ export function App() {
                       {status?.retrieval === "hybrid" ? "稀疏 + 稠密融合" : "中英文关键词"}。
                     </p>
                   </div>
-                  <form className="knowledge-search" onSubmit={e => { e.preventDefault(); void searchKnowledge(); }}>
+                  <form
+                    className="knowledge-search"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void searchKnowledge();
+                    }}
+                  >
                     <label htmlFor="knowledge-query">搜索知识卡</label>
-                    <div><input id="knowledge-query" value={search} maxLength={1000} placeholder="例如：突破后的跟进与目标空间" onChange={e => setSearch(e.target.value)} /><button className="secondary" disabled={searchBusy || !search.trim()}>{searchBusy ? "检索中…" : "检索"}</button></div>
-                    {searchHits !== null && <p className="small muted">{searchMode === "hybrid" ? "关键词 + 本机向量融合" : "关键词检索"} · {searchHits.length} 个命中 <button type="button" className="citation" onClick={() => setSearchHits(null)}>浏览全部卡片</button></p>}
+                    <div>
+                      <input
+                        id="knowledge-query"
+                        value={search}
+                        maxLength={1000}
+                        placeholder="例如：突破后的跟进与目标空间"
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                      <button className="secondary" disabled={searchBusy || !search.trim()}>
+                        {searchBusy ? "检索中…" : "检索"}
+                      </button>
+                    </div>
+                    {searchHits !== null && (
+                      <p className="small muted">
+                        {searchMode === "hybrid" ? "关键词 + 本机向量融合" : "关键词检索"} · {searchHits.length} 个命中{" "}
+                        <button type="button" className="citation" onClick={() => setSearchHits(null)}>
+                          浏览全部卡片
+                        </button>
+                      </p>
+                    )}
                   </form>
-                  {searchHits?.length === 0 && <p className="empty-search">没有命中内容。尝试更具体的 PA 主题；空结果不会被当作知识证据。</p>}
-                  {run && run.sources.length > 0 && <details className="retrieved-sources"><summary>当次分析实际检索来源 · {run.sources.length}</summary>{run.sources.map(source => <article key={source.id} className="source-card"><span className="tag">{source.id}</span><h4>{source.title}</h4><p>{source.text}</p><small>{source.sourceId} · #{source.ordinal}</small></article>)}</details>}
+                  {searchHits?.length === 0 && (
+                    <p className="empty-search">没有命中内容。尝试更具体的 PA 主题；空结果不会被当作知识证据。</p>
+                  )}
+                  {run && run.sources.length > 0 && (
+                    <details className="retrieved-sources">
+                      <summary>当次分析实际检索来源 · {run.sources.length}</summary>
+                      {run.sources.map((source) => (
+                        <article key={source.id} className="source-card">
+                          <span className="tag">{source.id}</span>
+                          <h4>{source.title}</h4>
+                          <p>{source.text}</p>
+                          <small>
+                            {source.sourceId} · #{source.ordinal}
+                          </small>
+                        </article>
+                      ))}
+                    </details>
+                  )}
                   {(searchHits ?? knowledge).map((chunk) => (
                     <article className={`source-card ${sourceRef === chunk.id ? "highlight" : ""}`} key={chunk.id}>
                       <div>

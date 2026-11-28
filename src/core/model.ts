@@ -126,13 +126,22 @@ export class ScriptedDemoModel implements ModelPort {
       facts: { closeChange10: number | null };
       priceAction: import("./price-action").PriceAction;
       analysisWindow: import("./analysis-window").AnalysisWindow;
-      plans: import("./workbench").TradePlan[];
+      setupCandidates: { candidateId: string; direction: "bullish" | "bearish" }[];
       background: import("./workbench").Background;
     };
     if (!request.messages.some((m) => m.role === "tool"))
       return {
         kind: "tools",
-        calls: [{ id: "demo-search", name: "search_knowledge", arguments: { query: "evidence 证据 " + (evidence.plans.length ? "setup 区间 突破 止损" : "背景 等待"), limit: 2 } }],
+        calls: [
+          {
+            id: "demo-search",
+            name: "search_knowledge",
+            arguments: {
+              query: "evidence 证据 " + (evidence.setupCandidates.length ? "setup 区间 突破 止损" : "背景 等待"),
+              limit: 2,
+            },
+          },
+        ],
       };
     const move = evidence.facts.closeChange10;
     const pa = evidence.priceAction;
@@ -147,8 +156,11 @@ export class ScriptedDemoModel implements ModelPort {
             ? "bullish"
             : "bearish";
     const backgroundDirection = evidence.background.indicators.structure;
-    const selected = evidence.plans.find(p => !(p.direction === "long" && backgroundDirection === "falling") &&
-      !(p.direction === "short" && backgroundDirection === "rising"));
+    const selected = evidence.setupCandidates.find(
+      (p) =>
+        !(p.direction === "bullish" && backgroundDirection === "falling") &&
+        !(p.direction === "bearish" && backgroundDirection === "rising"),
+    );
     return {
       kind: "final",
       content: JSON.stringify({
@@ -158,10 +170,12 @@ export class ScriptedDemoModel implements ModelPort {
             ? "insufficient"
             : "observe",
         bias,
-        selectedPlanId: selected?.id ?? null,
-        summary: `本次分析 ${evidence.analysisWindow.range.count} 根，重点观察最近 ${evidence.analysisWindow.focus.count} 根。` + (candidates.length
-          ? `这是脚本演示输出，不是模型推理。${candidates.map((s) => `${s.name}（${s.direction === "bullish" ? "偏多" : "偏空"}）：${s.reason}`).join(" ")}候选仅供人工复核。`
-          : "这是脚本演示输出，不是模型推理。未发现条件已满足的 setup 候选；方向仅描述最近十根收盘变化。请查看 PA 条件与数据不足说明。"),
+        selectedSetupId: selected?.candidateId ?? null,
+        summary:
+          `本次分析 ${evidence.analysisWindow.range.count} 根，重点观察最近 ${evidence.analysisWindow.focus.count} 根。` +
+          (candidates.length
+            ? `这是脚本演示输出，不是模型推理。${candidates.map((s) => `${s.name}（${s.direction === "bullish" ? "偏多" : "偏空"}）：${s.reason}`).join(" ")}候选仅供人工复核。`
+            : "这是脚本演示输出，不是模型推理。未发现条件已满足的 setup 候选；方向仅描述最近十根收盘变化。请查看 PA 条件与数据不足说明。"),
         evidence: candidates.some((s) => s.id === "failed_breakout")
           ? evidence.recentBars.slice(-2).map((b) => b.ref)
           : [evidence.recentBars.at(-1)!.ref],
@@ -189,6 +203,7 @@ export class OllamaEmbedding implements EmbeddingPort {
     if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || !["http:", "https:"].includes(url.protocol))
       throw new Error("EMBEDDING_LOOPBACK_ONLY");
   }
+  // 向量化
   async embed(texts: string[], signal: AbortSignal): Promise<number[][]> {
     const response = await this.fetcher(this.baseUrl.replace(/\/$/, "") + "/api/embed", {
       method: "POST",

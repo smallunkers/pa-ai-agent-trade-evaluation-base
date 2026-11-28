@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { barSchema, marketSourceSchema, backgroundInputSchema, type MarketSource, type Bar, type Snapshot } from "./contracts";
+import {
+  barSchema,
+  marketSourceSchema,
+  backgroundInputSchema,
+  type MarketSource,
+  type Bar,
+  type Snapshot,
+} from "./contracts";
 import { computePriceAction } from "./price-action";
 import { analysisPolicy } from "./analysis-window";
 import { computeIndicators } from "./indicators";
-import { buildTradePlans } from "./trade-plan";
 import type { Background, BackgroundInput } from "./workbench";
 
 export const timeframeMs = 300000;
@@ -41,24 +47,44 @@ function buildBackground(input: BackgroundInput | undefined, cutoffAt: number, s
   const sourceBars = parsed?.bars ?? [];
   for (let i = 0; i < sourceBars.length; i++) {
     if (sourceBars[i]!.time > 8640000000000000 - interval) throw new Error("Invalid background timestamp");
-    if (i > 0 && (sourceBars[i]!.time <= sourceBars[i - 1]!.time
-      || (sourceBars[i]!.time - sourceBars[i - 1]!.time) % interval !== 0))
+    if (
+      i > 0 &&
+      (sourceBars[i]!.time <= sourceBars[i - 1]!.time ||
+        (sourceBars[i]!.time - sourceBars[i - 1]!.time) % interval !== 0)
+    )
       throw new Error("Background candles must be ordered on a four-hour grid");
   }
-  const closed = sourceBars.map((bar, i) => ({ ...bar, ref: `H${String(i + 1).padStart(3, "0")}` }))
-    .filter(bar => bar.time + interval <= cutoffAt).slice(-30).map(bar => Object.freeze(bar));
+  const closed = sourceBars
+    .map((bar, i) => ({ ...bar, ref: `H${String(i + 1).padStart(3, "0")}` }))
+    .filter((bar) => bar.time + interval <= cutoffAt)
+    .slice(-30)
+    .map((bar) => Object.freeze(bar));
   const indicators = computeIndicators(closed, interval);
   const status = !parsed ? "missing" : indicators.ema20 === null ? "insufficient" : "ready";
-  return Object.freeze({ status, timeframeMs: interval, cutoffAt: closed.length ? closed.at(-1)!.time + interval : null,
-    symbol: parsed?.symbol ?? symbol ?? "unknown", bars: Object.freeze(closed) as Background["bars"], indicators,
+  return Object.freeze({
+    status,
+    timeframeMs: interval,
+    cutoffAt: closed.length ? closed.at(-1)!.time + interval : null,
+    symbol: parsed?.symbol ?? symbol ?? "unknown",
+    bars: Object.freeze(closed) as Background["bars"],
+    indicators,
     delaySeconds: parsed?.delaySeconds ?? null,
-    note: status === "missing" ? "未提供真实 4h 背景，仅可研究 5m；未用执行窗口拼接背景。"
-      : status === "insufficient" ? "截止内连续已收盘 4h 数据不足 20 根，EMA20 尚未完成暖机；缺口会重置指标。"
-        : "仅含截止时已收盘的最近最多 30 根 4h；有限窗口暖机会影响 EMA/ATR，缺口重置指标，拐点需后继两根确认。",
+    note:
+      status === "missing"
+        ? "未提供真实 4h 背景，仅可研究 5m；未用执行窗口拼接背景。"
+        : status === "insufficient"
+          ? "截止内连续已收盘 4h 数据不足 20 根，EMA20 尚未完成暖机；缺口会重置指标。"
+          : "仅含截止时已收盘的最近最多 30 根 4h；有限窗口暖机会影响 EMA/ATR，缺口重置指标，拐点需后继两根确认。",
   });
 }
 
-export function buildSnapshot(input: unknown, cutoffIndex: number, source?: MarketSource, backgroundInput?: BackgroundInput): Snapshot {
+// 构建行情快照
+export function buildSnapshot(
+  input: unknown,
+  cutoffIndex: number,
+  source?: MarketSource,
+  backgroundInput?: BackgroundInput,
+): Snapshot {
   const bars = z.array(barSchema).min(1).max(5000).parse(input);
   if (!Number.isInteger(cutoffIndex) || cutoffIndex < 0 || cutoffIndex >= bars.length)
     throw new Error("Invalid replay cutoff");
@@ -71,7 +97,8 @@ export function buildSnapshot(input: unknown, cutoffIndex: number, source?: Mark
     .slice(start, cutoffIndex + 1)
     .map((b, i) => Object.freeze({ ...b, ref: `B${String(start + i + 1).padStart(3, "0")}` }));
   const focus = visible.slice(-analysisPolicy.targetFocusBars);
-  const analysisWindow = Object.freeze({ ...analysisPolicy,
+  const analysisWindow = Object.freeze({
+    ...analysisPolicy,
     range: Object.freeze({ first: visible[0]!.ref, last: visible.at(-1)!.ref, count: visible.length }),
     focus: Object.freeze({ first: focus[0]!.ref, last: focus.at(-1)!.ref, count: focus.length }),
   });
@@ -91,15 +118,32 @@ export function buildSnapshot(input: unknown, cutoffIndex: number, source?: Mark
   const background = buildBackground(backgroundInput, cutoffAt, market?.symbol);
   const indicators = computeIndicators(visible, timeframeMs);
   const priceAction = computePriceAction(visible, timeframeMs);
-  // Explicit instrument metadata takes precedence over the MGC demo template.
-  // Other instruments remain available for PA research without guessed ticks.
-  const plans = !market || market.symbol === "COMEX_MINI:MGC1!"
-    ? buildTradePlans(visible, priceAction, cutoffAt) : [] as ReturnType<typeof buildTradePlans>;
-  Object.freeze(plans);
-  const backgroundIdentity = { bars: background.bars, symbol: background.symbol,
-    timeframeMs: background.timeframeMs, provided: backgroundInput !== undefined };
-  const id = createHash("sha256").update(JSON.stringify({ bars: visible, background: backgroundIdentity,
-    identity: market ? [market.provider, market.symbol, market.timeframeMs] : null })).digest("hex").slice(0, 20);
-  return Object.freeze({ id, cutoffAt, timeframeMs, ...(market ? { market } : {}),
-    bars: Object.freeze(visible), facts, analysisWindow, priceAction, indicators, background, plans });
+  const backgroundIdentity = {
+    bars: background.bars,
+    symbol: background.symbol,
+    timeframeMs: background.timeframeMs,
+    provided: backgroundInput !== undefined,
+  };
+  const id = createHash("sha256")
+    .update(
+      JSON.stringify({
+        bars: visible,
+        background: backgroundIdentity,
+        identity: market ? [market.provider, market.symbol, market.timeframeMs] : null,
+      }),
+    )
+    .digest("hex")
+    .slice(0, 20);
+  return Object.freeze({
+    id,
+    cutoffAt,
+    timeframeMs,
+    ...(market ? { market } : {}),
+    bars: Object.freeze(visible),
+    facts,
+    analysisWindow,
+    priceAction,
+    indicators,
+    background,
+  });
 }

@@ -20,7 +20,13 @@ export class RunJobs {
   }
   start(snapshot: Snapshot, mode: "demo" | "model", question: string): string {
     if (mode === "model" && !this.model) throw new Error("MODEL_NOT_CONFIGURED");
-    const key = JSON.stringify([snapshot.id, snapshot.market ?? null, mode, question, corpusHash(this.retriever.chunks)]);
+    const key = JSON.stringify([
+      snapshot.id,
+      snapshot.market ?? null,
+      mode,
+      question,
+      corpusHash(this.retriever.chunks),
+    ]);
     for (const job of this.active.values()) if (job.key === key) return job.record.id;
     if (this.active.size >= 2) throw new Error("RUN_QUEUE_FULL");
     const controller = new AbortController(),
@@ -34,7 +40,7 @@ export class RunJobs {
       analysisWindow: snapshot.analysisWindow,
       indicators: snapshot.indicators,
       background: snapshot.background,
-      plans: snapshot.plans,
+      plans: [],
       ...(snapshot.market ? { market: snapshot.market } : {}),
       mode,
       status: "running",

@@ -11,6 +11,9 @@ import {
 import type { Retriever } from "./knowledge";
 import { executeTool, toolDefinitions } from "./tools";
 import { protocolVersion, systemPrompt } from "./prompt";
+import { setupCandidates, resolveTradePlan } from "./trade-plan";
+
+const modelAnalysisSchema = analysisSchema.omit({ selectedPlanId: true });
 
 export const loopPolicy = {
   modelCalls: 3,
@@ -20,6 +23,8 @@ export const loopPolicy = {
   maxOutputTokens: 4000,
   totalTokens: 60000,
 } as const;
+
+// 有预算限制的模型react 循环
 export async function runAgent(input: {
   snapshot: Snapshot;
   retriever: Retriever;
@@ -33,6 +38,7 @@ export async function runAgent(input: {
     trace: Trace[] = [],
     provided = new Set<string>(),
     sources = new Map<string, Chunk>();
+  // 记录轨迹事件
   const event = (type: string, data: Record<string, unknown>, durationMs?: number) => {
     const entry: Trace = {
       sequence: trace.length + 1,
@@ -46,23 +52,39 @@ export async function runAgent(input: {
   };
   const started = performance.now();
   signal.throwIfAborted();
-  const setupTopics = snapshot.priceAction.setups.filter(s => s.status === "matched").map(s => s.name);
-  const query = [input.question, ...setupTopics,
-    snapshot.background.status === "ready" ? `多周期 背景 ${snapshot.background.indicators.structure}` : "背景缺失 暖机不足",
-    ...(snapshot.plans.length ? ["条件计划 入场 止损 目标"] : [])].join(" ");
+  // 筛选setup主题
+  const setupTopics = snapshot.priceAction.setups.filter((s) => s.status === "matched").map((s) => s.name);
+  const query = [
+    input.question,
+    ...setupTopics,
+    snapshot.background.status === "ready"
+      ? `多周期 背景 ${snapshot.background.indicators.structure}`
+      : "背景缺失 暖机不足",
+    ...(setupCandidates(snapshot).length ? ["条件计划 入场 止损 目标"] : []),
+  ].join(" ");
+  // 查找知识库 准备上下文
   const knowledge = await retriever.search(query, 1, signal);
   knowledge.forEach((c) => {
     provided.add(c.id);
     sources.set(c.id, c);
   });
-  event("knowledge.retrieved", { query, mode: retriever.mode,
-    status: knowledge.length ? "hit" : "no_match", hits: knowledge.map(c => ({ id: c.id, sourceId: c.sourceId })) });
+  event("knowledge.retrieved", {
+    query,
+    mode: retriever.mode,
+    status: knowledge.length ? "hit" : "no_match",
+    hits: knowledge.map((c) => ({ id: c.id, sourceId: c.sourceId })),
+  });
   const recentBars = snapshot.bars;
   recentBars.forEach((b) => provided.add(b.ref));
   snapshot.background.bars.forEach((b) => provided.add(b.ref));
-  event("pa.computed", { version: snapshot.priceAction.version, cutoffAt: snapshot.cutoffAt,
-    matched: snapshot.priceAction.setups.filter(s => s.status === "matched").map(s => ({ id: s.id, direction: s.direction })),
-    insufficient: snapshot.priceAction.setups.filter(s => s.status === "insufficient").length });
+  event("pa.computed", {
+    version: snapshot.priceAction.version,
+    cutoffAt: snapshot.cutoffAt,
+    matched: snapshot.priceAction.setups
+      .filter((s) => s.status === "matched")
+      .map((s) => ({ id: s.id, direction: s.direction })),
+    insufficient: snapshot.priceAction.setups.filter((s) => s.status === "insufficient").length,
+  });
   event(
     "context.prepared",
     {
@@ -73,12 +95,13 @@ export async function runAgent(input: {
       initialBars: recentBars.length,
       analysisWindow: snapshot.analysisWindow,
       backgroundStatus: snapshot.background.status,
-      plans: snapshot.plans.map(p => p.id),
+      setupCandidates: setupCandidates(snapshot).map((s) => s.candidateId),
       retrievalMode: retriever.mode,
       provided: [...provided],
     },
     Math.round(performance.now() - started),
   );
+  // 构建模型messages
   const messages: Message[] = [
     { role: "system", content: systemPrompt },
     {
@@ -94,12 +117,12 @@ export async function runAgent(input: {
         priceAction: snapshot.priceAction,
         indicators: { ...snapshot.indicators, series: undefined },
         background: { ...snapshot.background, indicators: { ...snapshot.background.indicators, series: undefined } },
-        plans: snapshot.plans,
+        setupCandidates: setupCandidates(snapshot),
         recentBars,
         analysisWindow: snapshot.analysisWindow,
         knowledge,
         availableRange: { first: snapshot.bars[0]!.ref, last: snapshot.bars.at(-1)!.ref },
-        outputContract: z.toJSONSchema(analysisSchema),
+        outputContract: z.toJSONSchema(modelAnalysisSchema),
       }),
     },
   ];
@@ -107,6 +130,7 @@ export async function runAgent(input: {
     repairs = 0,
     totalTokens = 0;
   const callIds = new Set<string>();
+  // 有限ReAct循环：模型调用 → 工具调用 → 输出验证 → 修正 → 直到成功或预算耗尽
   for (let round = 0; round < loopPolicy.modelCalls; round++) {
     signal.throwIfAborted();
     const tools = toolCount >= loopPolicy.toolCalls || round === loopPolicy.modelCalls - 1 ? [] : toolDefinitions;
@@ -166,15 +190,15 @@ export async function runAgent(input: {
     let result: Analysis | undefined;
     let issues: string[];
     try {
-      const parsed = analysisSchema.safeParse(JSON.parse(turn.content), { error: z.locales.zhCN().localeError });
+      const parsed = modelAnalysisSchema.safeParse(JSON.parse(turn.content), { error: z.locales.zhCN().localeError });
       if (!parsed.success) issues = parsed.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`).slice(0, 8);
       else {
         const missing = [...parsed.data.evidence, ...parsed.data.counterEvidence].filter((ref) => !provided.has(ref));
         if (missing.length) issues = missing.map((ref) => `本次尚未提供该引用：${ref}`);
-        else if (parsed.data.selectedPlanId && !snapshot.plans.some(p => p.id === parsed.data.selectedPlanId))
-          issues = ["selectedPlanId 必须是本次已提供的候选计划 ID，或 null 表示等待。"];
+        else if (parsed.data.selectedSetupId && !setupCandidates(snapshot).some((s) => s.candidateId === parsed.data.selectedSetupId))
+          issues = ["selectedSetupId 必须是 setupCandidates 中的 candidateId，或 null 表示等待。"];
         else {
-          result = { ...parsed.data, selectedPlanId: parsed.data.selectedPlanId ?? null };
+          result = { ...parsed.data, selectedSetupId: parsed.data.selectedSetupId ?? null };
           issues = [];
         }
       }
@@ -183,9 +207,11 @@ export async function runAgent(input: {
     }
     if (result) {
       event("output.validated", { evidenceCount: result.evidence.length, verdict: result.verdict });
-      const plan = snapshot.plans.find(p => p.id === result.selectedPlanId) ?? null;
-      event("plan.resolved", { selectedPlanId: plan?.id ?? null });
-      return { result, plan, trace, provided: [...provided], sources: [...sources.values()] };
+      const plan = resolveTradePlan(snapshot, result.selectedSetupId ?? null);
+      result.selectedPlanId = plan?.id ?? null;
+      event("plan.resolved", { selectedSetupId: result.selectedSetupId, selectedPlanId: plan?.id ?? null,
+        status: !result.selectedSetupId ? "waiting" : plan ? "generated" : "unavailable" });
+      return { result, plan, plans: plan ? [plan] : [], trace, provided: [...provided], sources: [...sources.values()] };
     }
     event("output.rejected", { issues });
     if (repairs++ >= loopPolicy.repairs || round === loopPolicy.modelCalls - 1) throw new Error("OUTPUT_INVALID");
@@ -196,8 +222,7 @@ export async function runAgent(input: {
         content: JSON.stringify({
           section: "repair",
           issues,
-          instruction:
-            "修正输出结构和已提供证据的引用；必要时重新核对事实，不得编造证据。",
+          instruction: "修正输出结构和已提供证据的引用；必要时重新核对事实，不得编造证据。",
         }),
       },
     );

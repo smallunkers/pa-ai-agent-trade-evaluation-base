@@ -9,15 +9,15 @@ export function replayViewport(bars: Bar[], selected: string | null): ChartViewp
 
 export function planOverlay(bars: Bar[], plan: TradePlan | null | undefined, cutoffAt: number) {
   if (!plan || cutoffAt < plan.cutoffAt) return null;
-  const index = bars.findIndex(b => b.time === plan.confirmationTime);
+  const index = bars.findIndex((b) => b.time === plan.confirmationTime);
   return index < 0 ? null : { plan, index };
 }
 
 export function referenceRangeWindow(bars: Bar[], plan: TradePlan, range: { from: string; to: string }) {
-  const confirmation = bars.findIndex(b => b.time === plan.confirmationTime);
+  const confirmation = bars.findIndex((b) => b.time === plan.confirmationTime);
   const refs = [range.from, range.to, plan.confirmationRef];
-  if (confirmation < 0 || refs.some(ref => !/^B\d+$/.test(ref))) return null;
-  const [fromRef, toRef, confirmationRef] = refs.map(ref => Number(ref.slice(1)));
+  if (confirmation < 0 || refs.some((ref) => !/^B\d+$/.test(ref))) return null;
+  const [fromRef, toRef, confirmationRef] = refs.map((ref) => Number(ref.slice(1)));
   const from = confirmation + fromRef! - confirmationRef!;
   const to = confirmation + toRef! - confirmationRef!;
   if (to < 0 || from >= bars.length || from > to) return null;
@@ -25,11 +25,12 @@ export function referenceRangeWindow(bars: Bar[], plan: TradePlan, range: { from
 }
 
 export function chartPriceDomain(bars: Bar[], plan?: TradePlan | null, forming?: Bar | null) {
-  const prices = bars.flatMap(b => [b.low, b.high]);
+  const prices = bars.flatMap((b) => [b.low, b.high]);
   if (forming) prices.push(forming.low, forming.high);
   if (plan) prices.push(plan.entry, plan.stop, plan.target);
-  const min = Math.min(...prices), max = Math.max(...prices);
-  const pad = Math.max((max - min) * .12, .01);
+  const min = Math.min(...prices),
+    max = Math.max(...prices);
+  const pad = Math.max((max - min) * 0.12, 0.01);
   return { top: max + pad, bottom: min - pad };
 }
 

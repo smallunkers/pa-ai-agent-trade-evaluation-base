@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../src/core/contracts";
 import { buildSnapshot } from "../src/core/snapshot";
-import { buildTradePlans } from "../src/core/trade-plan";
+import { buildTradePlans, resolveTradePlan } from "../src/core/trade-plan";
 
 const step = 300000;
 const fourHours = 14400000;
@@ -123,27 +123,27 @@ describe("deterministic MGC plans", () => {
   ];
   it.each(["long", "short"] as const)("builds one %s matched plan using conservative integer ticks and 2R", direction => {
     const value = snapshot(breakout(direction));
-    expect(value.plans).toHaveLength(1);
-    const plan = value.plans[0]!;
+    expect(value).not.toHaveProperty("plans");
+    const plan = resolveTradePlan(value, `range_breakout:${direction === "long" ? "bullish" : "bearish"}`)!;
     expect(plan).toMatchObject({ direction, tickSize: 0.1, rewardRisk: 2,
       confirmationRef: "B021", confirmationTime: 20 * step, cutoffAt: 21 * step });
     if (direction === "long") expect(plan).toMatchObject({ entry: 115.2, stop: 84.9, target: 175.8, risk: 30.3 });
     else expect(plan).toMatchObject({ entry: 84.9, stop: 115.2, target: 24.3, risk: 30.3 });
     expect(Object.isFrozen(plan.evidence)).toBe(true);
-    expect(snapshot(breakout(direction)).plans).toEqual(value.plans);
+    expect(resolveTradePlan(snapshot(breakout(direction)), `range_breakout:${direction === "long" ? "bullish" : "bearish"}`)).toEqual(plan);
   });
   it("does not invent plans for unmatched or insufficient setups or nonpositive targets", () => {
-    expect(snapshot(candles(2)).plans).toEqual([]);
+    expect(resolveTradePlan(snapshot(candles(2)), null)).toBeNull();
     const bars = breakout("short");
     bars[20] = { ...bars[20]!, high: 200 };
-    expect(snapshot(bars).plans).toEqual([]);
+    expect(resolveTradePlan(snapshot(bars), "range_breakout:bearish")).toBeNull();
   });
 
   it("adds exactly one tick for grid-aligned extrema and rejects conflicting metadata", () => {
     const bars = breakout("long");
     bars[20] = { ...bars[20]!, high: 115.1, low: 85.1 };
     const value = snapshot(bars);
-    expect(value.plans[0]).toMatchObject({ entry: 115.2, stop: 85, target: 175.6, risk: 30.2 });
+    expect(resolveTradePlan(value, "range_breakout:bullish")).toMatchObject({ entry: 115.2, stop: 85, target: 175.6, risk: 30.2 });
     expect(() => buildTradePlans(value.bars, value.priceAction, value.cutoffAt, 0.01)).toThrow(/tick/);
   });
 
@@ -153,7 +153,7 @@ describe("deterministic MGC plans", () => {
       delaySeconds: null, fetchedAt: 0, closedBarPolicy: "user-confirmed" as const };
     const unsupported = buildSnapshot(bars, 20, source);
     expect(unsupported.priceAction.setups.some(s => s.status === "matched")).toBe(true);
-    expect(unsupported.plans).toEqual([]);
-    expect(buildSnapshot(bars, 20, { ...source, symbol: "COMEX_MINI:MGC1!" }).plans).toHaveLength(1);
+    expect(resolveTradePlan(unsupported, "range_breakout:bullish")).toBeNull();
+    expect(resolveTradePlan(buildSnapshot(bars, 20, { ...source, symbol: "COMEX_MINI:MGC1!" }), "range_breakout:bullish")).not.toBeNull();
   });
 });

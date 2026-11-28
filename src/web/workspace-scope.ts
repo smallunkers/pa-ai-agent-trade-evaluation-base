@@ -6,7 +6,10 @@ export function createWorkspaceScope(initial: WorkspaceMode) {
   let generation = 0;
   return {
     current: () => mode,
-    switchTo(next: WorkspaceMode) { mode = next; generation++; },
+    switchTo(next: WorkspaceMode) {
+      mode = next;
+      generation++;
+    },
     capture() {
       const captured = generation;
       return () => captured === generation;

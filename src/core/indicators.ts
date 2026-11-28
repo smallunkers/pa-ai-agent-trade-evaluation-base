@@ -28,7 +28,7 @@ export function computeIndicators(bars: readonly Bar[], timeframeMs: number): In
       : bar.high - bar.low;
     trSum += tr;
     if (segmentCount === 20) ema20 = closeSum / 20;
-    else if (segmentCount > 20) ema20 = ema20! + (bar.close - ema20!) * 2 / 21;
+    else if (segmentCount > 20) ema20 = ema20! + ((bar.close - ema20!) * 2) / 21;
     if (segmentCount === 14) atr14 = trSum / 14;
     else if (segmentCount > 14) atr14 = (atr14! * 13 + tr) / 14;
     return Object.freeze({ time: bar.time, ema20, atr14 });
@@ -40,16 +40,21 @@ export function computeIndicators(bars: readonly Bar[], timeframeMs: number): In
     // A missing interval cannot serve as a neighboring confirmation candle.
     if (bars[i + 2]!.time - bars[i - 2]!.time !== 4 * timeframeMs) continue;
     const knownAt = bars[i + 2]!.time + timeframeMs;
-    if (neighbors.every(other => bar.high > other.high))
+    if (neighbors.every((other) => bar.high > other.high))
       swings.push(Object.freeze({ time: bar.time, price: bar.high, kind: "high", knownAt }));
-    if (neighbors.every(other => bar.low < other.low))
+    if (neighbors.every((other) => bar.low < other.low))
       swings.push(Object.freeze({ time: bar.time, price: bar.low, kind: "low", knownAt }));
   }
-  const highs = swings.filter(s => s.kind === "high").slice(-2);
-  const lows = swings.filter(s => s.kind === "low").slice(-2);
-  const structure: Indicators["structure"] = highs.length < 2 || lows.length < 2 ? "insufficient"
-    : highs[1]!.price > highs[0]!.price && lows[1]!.price > lows[0]!.price ? "rising"
-      : highs[1]!.price < highs[0]!.price && lows[1]!.price < lows[0]!.price ? "falling" : "mixed";
+  const highs = swings.filter((s) => s.kind === "high").slice(-2);
+  const lows = swings.filter((s) => s.kind === "low").slice(-2);
+  const structure: Indicators["structure"] =
+    highs.length < 2 || lows.length < 2
+      ? "insufficient"
+      : highs[1]!.price > highs[0]!.price && lows[1]!.price > lows[0]!.price
+        ? "rising"
+        : highs[1]!.price < highs[0]!.price && lows[1]!.price < lows[0]!.price
+          ? "falling"
+          : "mixed";
   Object.freeze(series);
   Object.freeze(swings);
   return Object.freeze({ ema20, atr14, series, swings, structure });

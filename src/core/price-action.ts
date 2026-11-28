@@ -48,7 +48,7 @@ function freeze<T extends object>(value: T): T {
   return Object.freeze(value);
 }
 
-/** 输入只能是已校验、已截断的快照 K 线；不读取时钟、网络或私人规则。 */
+/** 输入只能是已校验、已截断的快照 K 线；不读取时钟、网络或私人规则。计算Pa事实是简化版 */
 export function computePriceAction(bars: readonly Candle[], timeframeMs: number): PriceAction {
   const last = bars.at(-1)!;
   const previous = bars.at(-2);
