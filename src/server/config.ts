@@ -14,6 +14,7 @@ export function loadEnv() {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
 }
+// 加载服务实例
 export function loadServices() {
   const documents = z
     .array(documentSchema)
@@ -32,6 +33,7 @@ export function loadServices() {
   const index: VectorIndex | undefined = process.env.KNOWLEDGE_INDEX
     ? indexSchema.parse(JSON.parse(readFileSync(process.env.KNOWLEDGE_INDEX, "utf8")))
     : undefined;
+  // 检索实例
   const retriever = new Retriever(chunks, embedding, index);
   const model =
     process.env.LLM_API_KEY && process.env.LLM_MODEL && process.env.LLM_BASE_URL
@@ -41,11 +43,13 @@ export function loadServices() {
           model: process.env.LLM_MODEL,
         })
       : undefined;
+  // 交易行情历史数据实例
   const market = new TradingViewMarket({
     symbol: process.env.TV_SYMBOL ?? "COMEX_MINI:MGC1!",
     token: process.env.TV_AUTH_TOKEN,
     tokenFile: process.env.TV_AUTH_TOKEN_FILE,
   });
+  // 实时数据实例
   const live = new TradingViewLive({ token: process.env.TV_AUTH_TOKEN, tokenFile: process.env.TV_AUTH_TOKEN_FILE });
   return { retriever, model, market, live };
 }

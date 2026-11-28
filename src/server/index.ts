@@ -7,6 +7,7 @@ loadEnv();
 const services = loadServices();
 const app = buildApp({
   ...services,
+  // 构建本地数据库实例
   store: new RunStore(process.env.RUN_DB ?? ".local/runs.sqlite"),
   webRoot: resolve("dist/web"),
 });

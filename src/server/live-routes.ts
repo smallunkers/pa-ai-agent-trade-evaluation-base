@@ -4,9 +4,12 @@ import { LiveSession, type LiveFeedPort } from "./live-session";
 import type { RunJobs } from "./jobs";
 
 export function registerLiveRoutes(app: FastifyInstance, feed: LiveFeedPort | undefined, jobs: RunJobs) {
+  // 共享一份实时session
   const session = feed ? new LiveSession(feed, jobs) : null;
   const streams = new Set<import("node:http").ServerResponse>();
+  // 获取状态
   app.get("/api/live", (_req, reply) => session?.get() ?? reply.code(503).send({ error: "LIVE_NOT_CONFIGURED" }));
+  // 启动实时分析任务
   app.post("/api/live/start", (req, reply) => {
     if (!session) return reply.code(503).send({ error: "LIVE_NOT_CONFIGURED" });
     const parsed = z
@@ -19,10 +22,12 @@ export function registerLiveRoutes(app: FastifyInstance, feed: LiveFeedPort | un
       return reply.code(409).send({ error: "MODEL_NOT_CONFIGURED" });
     }
   });
+  // 停止实时分析任务
   app.post(
     "/api/live/stop",
     (_req, reply) => session?.stop() ?? reply.code(503).send({ error: "LIVE_NOT_CONFIGURED" }),
   );
+  // 重新分析当前收盘
   app.post("/api/live/analyze", (_req, reply) => {
     if (!session) return reply.code(503).send({ error: "LIVE_NOT_CONFIGURED" });
     try {

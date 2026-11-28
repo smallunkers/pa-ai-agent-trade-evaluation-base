@@ -30,6 +30,7 @@ export function buildApp(options: {
   live?: LiveFeedPort;
 }) {
   const app = Fastify({ logger: false, bodyLimit: 2000000 });
+  // 任务实例
   const jobs = new RunJobs(options.store, options.retriever, options.model);
   registerLiveRoutes(app, options.live, jobs);
   app.addHook("onSend", async (_request, reply) => {
@@ -51,6 +52,7 @@ export function buildApp(options: {
       ? { defaultSymbol: options.market.defaultSymbol, authMode: options.market.authMode, timeframeMs: 300000 }
       : null,
   }));
+  // 获取历史数据
   app.get("/api/market", async (req, reply) => {
     if (!options.market) return reply.code(503).send({ error: "MARKET_NOT_CONFIGURED" });
     const query = z
@@ -78,11 +80,13 @@ export function buildApp(options: {
     if (!parsed.success) return reply.code(400).send({ error: "INVALID_REQUEST" });
     if (!parsed.data.q) return options.retriever.chunks;
     try {
+      // 知识检索
       return await options.retriever.search(parsed.data.q, parsed.data.limit, AbortSignal.timeout(10000));
     } catch {
       return reply.code(502).send({ error: "KNOWLEDGE_SEARCH_FAILED" });
     }
   });
+  // 获取近50条运行记录
   app.get("/api/runs", () =>
     options.store.list().map((r) => ({
       id: r.id,
@@ -93,6 +97,7 @@ export function buildApp(options: {
       durationMs: r.durationMs,
     })),
   );
+  // 启动分析任务
   app.post("/api/runs", async (req, reply) => {
     const parsed = requestSchema.safeParse(req.body);
     if (!parsed.success)
@@ -113,10 +118,12 @@ export function buildApp(options: {
       return reply.code(error === "RUN_QUEUE_FULL" ? 429 : 409).send({ error });
     }
   });
+  // 根据id获取记录
   app.get<{ Params: { id: string } }>("/api/runs/:id", (req, reply) => {
     const run = jobs.get(req.params.id);
     return run ?? reply.code(404).send({ error: "RUN_NOT_FOUND" });
   });
+  // 取消运行中任务
   app.post<{ Params: { id: string } }>("/api/runs/:id/cancel", (req, reply) =>
     jobs.get(req.params.id)
       ? { cancelled: jobs.cancel(req.params.id) }
